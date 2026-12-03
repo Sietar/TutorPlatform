@@ -75,7 +75,16 @@ Key decisions:
      --project src/TutorPlatform.Api
    ```
 
-4. Apply migrations and run the API:
+4. Set the email of the teacher account:
+
+   ```bash
+   dotnet user-secrets set "Seed:TeacherEmail" "teacher@example.com" \
+     --project src/TutorPlatform.Api
+   ```
+
+   On startup the API creates the `Teacher` and `Student` roles. If a user with this email is registered, it is given the `Teacher` role and a teacher profile. Register the account through `POST /register`, then restart the API.
+
+5. Apply migrations and run the API:
 
    ```bash
    dotnet ef database update -p src/TutorPlatform.Api
@@ -94,13 +103,16 @@ dotnet test
 
 | Method | Endpoint | Description |
 |---|---|---|
+| `GET` | `/api/me`                     | Get user's profile|
+| `POST` | `/register` | Register new user |
+| `POST` | `/login` | Login as existent user |
 | `GET` | `/api/teachers/me/students` | List logged in teacher's students |
 | `POST` | `/api/teachers/me/students` | Add a new student for logged in teacher |
-| `GET` | `/api/lessons` | Get lessons of logged in teacher |
+| `GET` | `/api/lessons?from=&to=` | Get lessons of logged in user |
 | `POST` | `/api/lessons` | Create a new lesson for logged in teacher |
 | `GET` | `/api/lessons/{id}` | Find a lesson by ID |
 | `POST` | `/api/lessons/{id}/cancel` | Cancel a lesson |
-| `POST` | `/api/lessons/{id}/complete` | Mark a lessons as completed |
+| `POST` | `/api/lessons/{id}/complete` | Mark lessons as completed |
 | `POST` | `/api/lessons/{id}/reschedule` | Move a lesson to a new time |
 | `GET` | `/api/homeworks` | List homework for logged in teacher/student|
 | `GET` | `/api/homeworks/{id}` | Get a homework assignment |

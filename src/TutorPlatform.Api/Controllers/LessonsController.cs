@@ -93,17 +93,17 @@ public class LessonsController (AppDbContext db, CurrentUser currentUser) : Cont
 
         var teacherId = await currentUser.GetTeacherIdAsync();
         
+        if (teacherId is null)
+        {
+            return Forbid();
+        }
+        
         var belongs = await db.Students
             .AnyAsync(s => s.Id == request.StudentId && s.Teacher!.Id == teacherId);
         
         if (!belongs)
         {
             return BadRequest("It's not your student");
-        }
-
-        if (teacherId is null)
-        {
-            return Forbid();
         }
         
         var lesson = new Lesson(teacherId.Value, request.StudentId, request.Start, TimeSpan.FromMinutes(request.DurationMinutes));

@@ -27,7 +27,7 @@ public static class IdentitySeeder
                 if (!success.Succeeded)
                 {
                     var errors = string.Join(", ", success.Errors.Select(e => e.Description));
-                    throw new InvalidOperationException($"Adding user to teacher role failed. Errors: {errors}");
+                    throw new InvalidOperationException($"{role} role creation failed. Errors: {errors}");
                 }
             }
         }
