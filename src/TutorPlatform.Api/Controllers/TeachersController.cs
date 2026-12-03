@@ -1,5 +1,8 @@
-﻿using Microsoft.AspNetCore.Mvc;
+﻿using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using TutorPlatform.Api.Auth;
 using TutorPlatform.Api.Contracts;
 using TutorPlatform.Api.Data;
 using TutorPlatform.Core.Entities;
@@ -8,78 +11,81 @@ namespace TutorPlatform.Api.Controllers;
 
 [ApiController]
 [Route("api/[controller]")]
-public class TeachersController (AppDbContext db) : ControllerBase
+public class TeachersController(
+    AppDbContext db,
+    CurrentUser currentUser,
+    UserManager<ApplicationUser> userManager) : ControllerBase
 {
-    [HttpGet]
-    public async Task<ActionResult<List<TeacherResponse>>> GetAll()
+    [HttpGet("me/students")]
+    [Authorize(Roles = $"{Roles.Teacher}")]
+    public async Task<ActionResult<List<StudentResponse>>> GetStudents()
     {
-        var teachers = await db.Teachers
-            .AsNoTracking()
-            .Select(t => new TeacherResponse(t.Id, t.Name))
-            .ToListAsync();
-
-        return Ok(teachers);
-    }
-    
-    [HttpGet("{id:guid}")]
-    public async Task<ActionResult<TeacherResponse>> GetById(Guid id)
-    {
-        var teacher = await db.Teachers
-            .AsNoTracking()
-            .Where(t => t.Id == id)
-            .Select(t => new TeacherResponse(t.Id, t.Name))
-            .FirstOrDefaultAsync();
-
-        return teacher is null ? NotFound() : Ok(teacher);
-    }
-
-    [HttpGet("{teacherId:guid}/students")]
-    public async Task<ActionResult<List<StudentResponse>>> GetStudents(Guid teacherId)
-    {
-        if (!await db.Teachers.AnyAsync(t => t.Id == teacherId))
+        var userId = await currentUser.GetTeacherIdAsync();
+        if (userId is null)
         {
-            return NotFound();
+            return Forbid();
         }
+
         
         var students = await db.Students
             .AsNoTracking()
-            .Where(s => s.Teacher!.Id == teacherId)
+            .Where(s => s.Teacher!.Id == userId)
             .Select(s => new StudentResponse(s.Id, s.Name))
             .ToListAsync();
-        
         
         
         return Ok(students);
     }
 
-    [HttpPost]
-    public async Task<ActionResult<TeacherResponse>> Create(CreateTeacherRequest request)
+    [HttpPost("me/students")]
+    [Authorize(Roles = Roles.Teacher)]
+    public async Task<ActionResult<StudentResponse>> AddStudent(AddStudentRequest request)
     {
-        var teacher = new Teacher(request.UserId, request.Name);
-        
-        db.Add(teacher);
-        await db.SaveChangesAsync();
-        var response = new TeacherResponse(teacher.Id, teacher.Name);
-        return CreatedAtAction(nameof(GetById), new { id = teacher.Id }, response);
-    }
-
-    [HttpPost("{teacherId:guid}/students")]
-    public async Task<ActionResult<StudentResponse>> AddStudent(Guid teacherId, AddStudentRequest request)
-    {
-        var teacher = await db.Teachers
-            .Include(t => t.Students)
-            .FirstOrDefaultAsync(t => t.Id == teacherId); 
-
-        if (teacher is null)
+        var teacherId = await currentUser.GetTeacherIdAsync();
+        if (teacherId is null)
         {
-            return NotFound();
+            return Forbid();
         }
 
-        var student = new Student(request.UserId, request.Name);
+        var user = await userManager.FindByEmailAsync(request.Email);
         
-        teacher.AddStudent(student);
+        if (user is null)
+        {
+            return NotFound("User not found");
+        }
+        
+        if (user.Id == currentUser.UserId)
+        {
+            return BadRequest("You cannot add yourself as student");
+        }
 
+        var studentExists = await db.Students.AnyAsync(s => s.UserId == user.Id);
+        if (studentExists)
+        {
+            return Conflict("Student already exists");
+        }
+        
+
+        var teacher = await db.Teachers
+            .Where(t => t.Id == teacherId).Include(t => t.Students)
+            .FirstOrDefaultAsync();
+            
+        await using var transaction = await db.Database.BeginTransactionAsync();
+        
+        var student = new Student(user.Id, request.Name);
+        teacher.AddStudent(student);
+            
         await db.SaveChangesAsync();
-        return Ok(new StudentResponse(student.Id, student.Name));
+            
+        var success = await userManager.AddToRoleAsync(user, Roles.Student);
+        if (!success.Succeeded)
+        {
+            return Problem();
+        }
+        
+        await transaction.CommitAsync();
+
+        return Ok(StudentResponse.From(student));
+
     }
 }

@@ -75,7 +75,16 @@ Key decisions:
      --project src/TutorPlatform.Api
    ```
 
-4. Apply migrations and run the API:
+4. Set the email of the teacher account:
+
+   ```bash
+   dotnet user-secrets set "Seed:TeacherEmail" "teacher@example.com" \
+     --project src/TutorPlatform.Api
+   ```
+
+   On startup the API creates the `Teacher` and `Student` roles. If a user with this email is registered, it is given the `Teacher` role and a teacher profile. Register the account through `POST /register`, then restart the API.
+
+5. Apply migrations and run the API:
 
    ```bash
    dotnet ef database update -p src/TutorPlatform.Api
@@ -94,18 +103,18 @@ dotnet test
 
 | Method | Endpoint | Description |
 |---|---|---|
-| `GET` | `/api/teachers` | List teachers |
-| `GET` | `/api/teachers/{id}` | Get a teacher |
-| `POST` | `/api/teachers` | Create a teacher |
-| `GET` | `/api/teachers/{id}/students` | List a teacher's students |
-| `POST` | `/api/teachers/{id}/students` | Add a student to a teacher |
-| `GET` | `/api/lessons?teacherId=&from=&to=` | Teacher's schedule for a period |
-| `GET` | `/api/lessons/{id}` | Get a lesson |
-| `POST` | `/api/lessons` | Schedule a lesson |
-| `POST` | `/api/lessons/{id}/complete` | Mark a lesson as completed |
+| `GET` | `/api/me`                     | Get user's profile|
+| `POST` | `/register` | Register new user |
+| `POST` | `/login` | Login as existent user |
+| `GET` | `/api/teachers/me/students` | List logged in teacher's students |
+| `POST` | `/api/teachers/me/students` | Add a new student for logged in teacher |
+| `GET` | `/api/lessons?from=&to=` | Get lessons of logged in user |
+| `POST` | `/api/lessons` | Create a new lesson for logged in teacher |
+| `GET` | `/api/lessons/{id}` | Find a lesson by ID |
 | `POST` | `/api/lessons/{id}/cancel` | Cancel a lesson |
+| `POST` | `/api/lessons/{id}/complete` | Mark lessons as completed |
 | `POST` | `/api/lessons/{id}/reschedule` | Move a lesson to a new time |
-| `GET` | `/api/homeworks?studentId=&teacherId=` | List homework |
+| `GET` | `/api/homeworks` | List homework for logged in teacher/student|
 | `GET` | `/api/homeworks/{id}` | Get a homework assignment |
 | `POST` | `/api/homeworks` | Assign homework |
 | `POST` | `/api/homeworks/{id}/submit` | Submit an answer |
@@ -121,7 +130,7 @@ All dates are ISO 8601 in UTC (for example `2026-12-01T15:00:00Z`).
 - [x] REST API for teachers, students, lessons and homework
 - [x] PostgreSQL with EF Core migrations, Docker Compose
 - [x] Global error handling, CI on GitHub Actions
-- [ ] Authentication and roles with ASP.NET Core Identity
+- [x] Authentication and roles with ASP.NET Core Identity
 - [ ] React frontend
 - [ ] Deployment to a VPS with HTTPS and database backups
 - [ ] Learning materials attached to lessons and homework

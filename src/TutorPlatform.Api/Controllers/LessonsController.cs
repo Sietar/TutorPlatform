@@ -1,5 +1,7 @@
-﻿using Microsoft.AspNetCore.Mvc;
+﻿using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using TutorPlatform.Api.Auth;
 using TutorPlatform.Api.Contracts;
 using TutorPlatform.Api.Data;
 using TutorPlatform.Core;
@@ -10,33 +12,47 @@ namespace TutorPlatform.Api.Controllers;
 
 [ApiController]
 [Route("api/[controller]")]
-public class LessonsController (AppDbContext db) : ControllerBase
+public class LessonsController (AppDbContext db, CurrentUser currentUser) : ControllerBase
 {
     [HttpGet]
+    [Authorize(Roles = $"{Roles.Teacher},{Roles.Student}")]
     public async Task<ActionResult<List<LessonResponse>>> Get(
-        [FromQuery] Guid teacherId, [FromQuery] DateTime from, [FromQuery] DateTime to)
+        [FromQuery] DateTime from, [FromQuery] DateTime to)
     {
         if (from >= to)
         {
             return BadRequest("Invalid time period");
         }
 
-        if (teacherId == Guid.Empty)
-        {
-            return BadRequest("Teacher Id is required");
-        }
+        var userId = await currentUser.GetTeacherIdAsync();
         
-        var lessons = await db.Lessons
-            .AsNoTracking()
-            .Where(l => l.TeacherId == teacherId && l.Start >= from && l.Start < to)
-            .OrderBy(l => l.Start)
-            .Select (l => LessonResponse.From(l))
-            .ToListAsync();
+        List<LessonResponse> lessons;
+        
+        if (userId is not null)
+        { 
+            lessons = await db.Lessons
+                .AsNoTracking()
+                .Where(l => l.TeacherId == userId && l.Start >= from && l.Start < to)
+                .OrderBy(l => l.Start)
+                .Select (l => LessonResponse.From(l))
+                .ToListAsync();
+        }
+        else
+        {
+            userId = await currentUser.GetStudentIdAsync();
+            lessons = await db.Lessons
+                .AsNoTracking()
+                .Where(l => l.StudentId == userId && l.Start >= from && l.Start < to)
+                .OrderBy(l => l.Start)
+                .Select (l => LessonResponse.From(l))
+                .ToListAsync();
+        }
     
         return Ok(lessons);
     }
 
     [HttpGet("{id:guid}")]
+    [Authorize(Roles = $"{Roles.Teacher},{Roles.Student}")]
     public async Task<ActionResult<LessonResponse>> GetById(Guid id)
     {
         var lesson = await db.Lessons
@@ -45,11 +61,28 @@ public class LessonsController (AppDbContext db) : ControllerBase
             .Select (l => LessonResponse.From(l))
             .FirstOrDefaultAsync();
 
-        return lesson is null ? NotFound() : Ok(lesson);
+        var userId = await currentUser.GetTeacherIdAsync();
+        if (userId is null)
+        {
+            userId = await currentUser.GetStudentIdAsync();
+        }
+
+        if (lesson is null)
+        {
+            return NotFound();
+        }
+
+        if (lesson.StudentId != userId && lesson.TeacherId != userId)
+        {
+            return Forbid();
+        }
+
+        return Ok(lesson);
 
     }
     
     [HttpPost]
+    [Authorize(Roles = Roles.Teacher)]
     public async Task<ActionResult<LessonResponse>> Create(CreateLessonRequest request)
     {
         var studentExists = await db.Students.AnyAsync(s => s.Id == request.StudentId);
@@ -57,22 +90,23 @@ public class LessonsController (AppDbContext db) : ControllerBase
         {
             return NotFound("Student not found");
         }
+
+        var teacherId = await currentUser.GetTeacherIdAsync();
         
-        var teacherExists = await db.Teachers.AnyAsync(t => t.Id == request.TeacherId);
-        if (!teacherExists)
+        if (teacherId is null)
         {
-            return NotFound("Teacher not found");
+            return Forbid();
         }
         
         var belongs = await db.Students
-            .AnyAsync(s => s.Id == request.StudentId && s.Teacher!.Id == request.TeacherId);
+            .AnyAsync(s => s.Id == request.StudentId && s.Teacher!.Id == teacherId);
         
         if (!belongs)
         {
-            return BadRequest("This student's teacher differs from provided");
+            return BadRequest("It's not your student");
         }
-
-        var lesson = new Lesson(request.TeacherId, request.StudentId, request.Start, TimeSpan.FromMinutes(request.DurationMinutes));
+        
+        var lesson = new Lesson(teacherId.Value, request.StudentId, request.Start, TimeSpan.FromMinutes(request.DurationMinutes));
 
         var existing = await LoadLessonsAround(lesson.TeacherId, lesson.Start);
         
@@ -85,12 +119,20 @@ public class LessonsController (AppDbContext db) : ControllerBase
     }
     
     [HttpPost("{id:guid}/complete")]
+    [Authorize(Roles = Roles.Teacher)]
     public async Task<ActionResult<LessonResponse>> Complete(Guid id)
     {
         var lesson = await db.Lessons.FindAsync(id);
         if (lesson is null)
         {
             return NotFound();
+        }
+        
+        var userId = await currentUser.GetTeacherIdAsync();
+
+        if (lesson.TeacherId != userId)
+        {
+            return Forbid();
         }
 
         lesson.Complete();
@@ -100,12 +142,20 @@ public class LessonsController (AppDbContext db) : ControllerBase
     }
     
     [HttpPost("{id:guid}/cancel")]
+    [Authorize(Roles = Roles.Teacher)]
     public async Task<ActionResult<LessonResponse>> Cancel(Guid id)
     {
         var lesson = await db.Lessons.FindAsync(id);
         if (lesson is null)
         {
             return NotFound();
+        }
+        
+        var userId = await currentUser.GetTeacherIdAsync();
+
+        if (lesson.TeacherId != userId)
+        {
+            return Forbid();
         }
 
         lesson.Cancel();
@@ -115,12 +165,20 @@ public class LessonsController (AppDbContext db) : ControllerBase
     }
 
     [HttpPost("{id:guid}/reschedule")]
+    [Authorize(Roles = Roles.Teacher)]
     public async Task<ActionResult<LessonResponse>> Reschedule(Guid id, RescheduleLessonRequest request)
     {
         var lesson = await db.Lessons.FindAsync(id);
         if (lesson is null)
         {
             return NotFound();
+        }
+        
+        var userId = await currentUser.GetTeacherIdAsync();
+
+        if (lesson.TeacherId != userId)
+        {
+            return Forbid();
         }
         
         lesson.Reschedule(request.Start, TimeSpan.FromMinutes(request.DurationMinutes));

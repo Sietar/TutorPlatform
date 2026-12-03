@@ -1,5 +1,7 @@
-﻿using Microsoft.AspNetCore.Mvc;
+﻿using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using TutorPlatform.Api.Auth;
 using TutorPlatform.Api.Contracts;
 using TutorPlatform.Api.Data;
 using TutorPlatform.Core.Entities;
@@ -9,27 +11,24 @@ namespace TutorPlatform.Api.Controllers;
 
 [ApiController]
 [Route("api/[controller]")]
-public class HomeworksController (AppDbContext db) : ControllerBase
+public class HomeworksController (AppDbContext db, CurrentUser currentUser) : ControllerBase
 {
     [HttpGet]
-    public async Task<ActionResult<List<HomeworkResponse>>> Get(
-        [FromQuery] Guid? studentId, [FromQuery] Guid? teacherId)
+    [Authorize(Roles = $"{Roles.Teacher},{Roles.Student}")]
+    public async Task<ActionResult<List<HomeworkResponse>>> Get()
     {
         var now = DateTime.UtcNow;
-        if (studentId is null && teacherId is null)
-        {
-            return BadRequest("StudentId or TeacherId is required");
-        }
+
+        var userId = await currentUser.GetTeacherIdAsync();
 
         var query = db.Homeworks.AsNoTracking();
 
-        if (studentId is not null)
+        if (userId is not null)
         {
-            query = query.Where(h => h.StudentId == studentId);
-        }
-        if (teacherId is not null)
-        {
-            query = query.Where(h => h.TeacherId == teacherId);
+            query = query.Where(h => h.TeacherId == userId);
+        } else {
+            userId = await currentUser.GetStudentIdAsync();
+            query = query.Where(h => h.StudentId == userId);
         }
 
         var homeworks = await query
@@ -41,6 +40,7 @@ public class HomeworksController (AppDbContext db) : ControllerBase
     }
 
     [HttpGet("{id:guid}")]
+    [Authorize(Roles = $"{Roles.Teacher},{Roles.Student}")]
     public async Task<ActionResult<HomeworkResponse>> GetById(Guid id)
     {
         var now = DateTime.UtcNow;
@@ -51,18 +51,41 @@ public class HomeworksController (AppDbContext db) : ControllerBase
             .Select(h => HomeworkResponse.From(h, now))
             .FirstOrDefaultAsync();
         
-        return homework is null ? NotFound() : Ok(homework);
+        if (homework is null)
+        {
+            return NotFound("Homework with such id not found");
+        }
+        
+        var userId =  await currentUser.GetTeacherIdAsync();
+        if (userId is not null)
+        {
+            if (homework.TeacherId != userId)
+            {
+                return Forbid();
+            }
+        }
+        else
+        {
+            userId = await currentUser.GetStudentIdAsync();
+            if (homework.StudentId != userId)
+            {
+                return Forbid();
+            }
+        }
+        
+        return Ok(homework);
     }
     
     [HttpPost]
+    [Authorize(Roles = Roles.Teacher)]
     public async Task<ActionResult<HomeworkResponse>> Create(CreateHomeworkRequest request)
     {
         var now = DateTime.UtcNow;
         
-        var teacherExists = await db.Teachers.AnyAsync(t => t.Id == request.TeacherId);
-        if (!teacherExists)
+        var teacherId = await currentUser.GetTeacherIdAsync();
+        if (teacherId is null)
         {
-            return NotFound("Teacher not found");
+            return Forbid();
         }
         
         var studentExists = await db.Students.AnyAsync(s => s.Id == request.StudentId);
@@ -71,13 +94,13 @@ public class HomeworksController (AppDbContext db) : ControllerBase
             return NotFound("Student not found");
         }
         
-        var belongs = await db.Students.AnyAsync(s => s.Id == request.StudentId && s.Teacher!.Id == request.TeacherId);
+        var belongs = await db.Students.AnyAsync(s => s.Id == request.StudentId && s.Teacher!.Id == teacherId);
         if (!belongs)
         {
-            return BadRequest("This student's teacher differs from provided");
+            return BadRequest("It's not your student");
         }
 
-        var homework = new Homework(request.TeacherId, request.StudentId, request.Title, request.Description,
+        var homework = new Homework(teacherId.Value, request.StudentId, request.Title, request.Description,
             DateTime.UtcNow, request.DueDate, request.MaterialsUrl);
         
         db.Homeworks.Add(homework);
@@ -86,14 +109,22 @@ public class HomeworksController (AppDbContext db) : ControllerBase
     }
 
     [HttpPost("{id:guid}/submit")]
+    [Authorize(Roles = Roles.Student)]
     public async Task<ActionResult<HomeworkResponse>> Submit(Guid id, SubmitRequest request)
     {
         var now = DateTime.UtcNow;
+        
+        var studentId = await currentUser.GetStudentIdAsync();
         
         var homework = await db.Homeworks.FindAsync(id);
         if (homework is null)
         {
             return NotFound("Homework with such id not found");
+        }
+
+        if (homework.StudentId != studentId)
+        {
+            return Forbid();
         }
         
         homework.Submit(request.Answer);
@@ -103,14 +134,22 @@ public class HomeworksController (AppDbContext db) : ControllerBase
     }
 
     [HttpPost("{id:guid}/complete")]
+    [Authorize(Roles = Roles.Teacher)]
     public async Task<ActionResult<HomeworkResponse>> Complete(Guid id)
     {
         var now = DateTime.UtcNow;
+        
+        var teacherId = await currentUser.GetTeacherIdAsync();
         
         var homework = await db.Homeworks.FindAsync(id);
         if (homework is null)
         {
             return NotFound("Homework with such id not found");
+        }
+
+        if (homework.TeacherId != teacherId)
+        {
+            return Forbid();
         }
         
         homework.Complete();
@@ -120,9 +159,12 @@ public class HomeworksController (AppDbContext db) : ControllerBase
     }
     
     [HttpPost("{id:guid}/return")]
+    [Authorize(Roles = Roles.Teacher)]
     public async Task<ActionResult<HomeworkResponse>> Return(Guid id, ReturnRequest request)
     {
         var now = DateTime.UtcNow;
+        
+        var teacherId = await currentUser.GetTeacherIdAsync();
         
         var homework = await db.Homeworks.FindAsync(id);
         if (homework is null)
@@ -130,21 +172,34 @@ public class HomeworksController (AppDbContext db) : ControllerBase
             return NotFound("Homework with such id not found");
         }
         
-        homework.Return(request.comment);
+        if (homework.TeacherId != teacherId)
+        {
+            return Forbid();
+        }
+        
+        homework.Return(request.Comment);
         await db.SaveChangesAsync();
         
         return Ok(HomeworkResponse.From(homework, now));
     }
 
     [HttpPost("{id:guid}/cancel")]
+    [Authorize(Roles = Roles.Teacher)]
     public async Task<ActionResult<HomeworkResponse>> Cancel(Guid id)
     {
         var now = DateTime.UtcNow;
+        
+        var teacherId = await currentUser.GetTeacherIdAsync();
         
         var homework = await db.Homeworks.FindAsync(id);
         if (homework is null)
         {
             return NotFound("Homework with such id not found");
+        }
+        
+        if (homework.TeacherId != teacherId)
+        {
+            return Forbid();
         }
         
         homework.Cancel();
