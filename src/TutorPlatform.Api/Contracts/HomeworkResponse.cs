@@ -5,7 +5,7 @@ namespace TutorPlatform.Api.Contracts;
 
 public record HomeworkResponse(
     Guid Id,
-    Guid TeacherId,
+    Guid? TeacherId,
     Guid StudentId,
     string Title,
     string? Description,

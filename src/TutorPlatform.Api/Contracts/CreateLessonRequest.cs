@@ -1,3 +1,3 @@
 ﻿namespace TutorPlatform.Api.Contracts;
 
-public record CreateLessonRequest(Guid TeacherId, Guid StudentId, DateTime Start, int DurationMinutes);
+public record CreateLessonRequest(Guid StudentId, DateTime Start, int DurationMinutes);

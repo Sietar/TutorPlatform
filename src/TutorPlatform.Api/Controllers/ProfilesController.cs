@@ -1,5 +1,4 @@
-﻿using Microsoft.AspNetCore.Authorization;
-using Microsoft.AspNetCore.Identity;
+﻿using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using TutorPlatform.Api.Auth;
@@ -34,7 +33,7 @@ public class ProfilesController(
         var teacherProfile = await db.Teachers
             .AsNoTracking()
             .Where(t => t.UserId == userId)
-            .Select(t => new ProfileResponse(userId, t.Id, t.Name, user.Email, Roles.Teacher))
+            .Select(t => new ProfileResponse(userId, t.Id, user.Email, t.Name, Roles.Teacher))
             .FirstOrDefaultAsync();
 
         if (teacherProfile is not null)
@@ -45,7 +44,7 @@ public class ProfilesController(
         var studentProfile = await db.Students
             .AsNoTracking()
             .Where(s => s.UserId == userId)
-            .Select(s => new ProfileResponse(userId, s.Id, s.Name, user.Email, Roles.Student))
+            .Select(s => new ProfileResponse(userId, s.Id, user.Email, s.Name, Roles.Student))
             .FirstOrDefaultAsync();
 
         if (studentProfile is not null)

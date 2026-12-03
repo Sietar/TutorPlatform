@@ -5,13 +5,12 @@ using Microsoft.EntityFrameworkCore;
 using TutorPlatform.Api.Auth;
 using TutorPlatform.Api.Contracts;
 using TutorPlatform.Api.Data;
-using System.Transactions;
 using TutorPlatform.Core.Entities;
 
 namespace TutorPlatform.Api.Controllers;
 
 [ApiController]
-[Route("api/[controller]/me/students")]
+[Route("api/[controller]")]
 public class TeachersController(
     AppDbContext db,
     CurrentUser currentUser,
@@ -19,36 +18,26 @@ public class TeachersController(
 {
     [HttpGet("me/students")]
     [Authorize(Roles = $"{Roles.Teacher}")]
-    public async Task<ActionResult<List<StudentResponse>>> GetStudents(Guid teacherId)
+    public async Task<ActionResult<List<StudentResponse>>> GetStudents()
     {
-        if (!await db.Teachers.AnyAsync(t => t.Id == teacherId))
-        {
-            return NotFound();
-        }
-        
         var userId = await currentUser.GetTeacherIdAsync();
         if (userId is null)
         {
             return Forbid();
         }
 
-        if (userId != teacherId)
-        {
-            return Forbid();
-        }
         
         var students = await db.Students
             .AsNoTracking()
-            .Where(s => s.Teacher!.Id == teacherId)
+            .Where(s => s.Teacher!.Id == userId)
             .Select(s => new StudentResponse(s.Id, s.Name))
             .ToListAsync();
-        
         
         
         return Ok(students);
     }
 
-    [HttpPost("")]
+    [HttpPost("me/students")]
     [Authorize(Roles = Roles.Teacher)]
     public async Task<ActionResult<StudentResponse>> AddStudent(AddStudentRequest request)
     {
