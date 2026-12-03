@@ -26,7 +26,8 @@ public static class IdentitySeeder
                 var success = await roleManager.CreateAsync(new IdentityRole(role));
                 if (!success.Succeeded)
                 {
-                    throw new InvalidOperationException($"{role} role creation failed. Errors: {success.Errors}");
+                    var errors = string.Join(", ", success.Errors.Select(e => e.Description));
+                    throw new InvalidOperationException($"Adding user to teacher role failed. Errors: {errors}");
                 }
             }
         }
@@ -48,7 +49,8 @@ public static class IdentitySeeder
             var success =await userManager.AddToRoleAsync(user, Roles.Teacher);
             if (!success.Succeeded)
             {
-                throw new InvalidOperationException($"Adding user to teacher role failed. Errors: {success.Errors}");
+                var errors = string.Join(", ", success.Errors.Select(e => e.Description));
+                throw new InvalidOperationException($"Adding user to teacher role failed. Errors: {errors}");
             }
         }
         

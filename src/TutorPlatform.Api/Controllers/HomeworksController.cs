@@ -83,6 +83,10 @@ public class HomeworksController (AppDbContext db, CurrentUser currentUser) : Co
         var now = DateTime.UtcNow;
         
         var teacherId = await currentUser.GetTeacherIdAsync();
+        if (teacherId is null)
+        {
+            return Forbid();
+        }
         
         var studentExists = await db.Students.AnyAsync(s => s.Id == request.StudentId);
         if (!studentExists)
@@ -94,11 +98,6 @@ public class HomeworksController (AppDbContext db, CurrentUser currentUser) : Co
         if (!belongs)
         {
             return BadRequest("It's not your student");
-        }
-
-        if (teacherId is null)
-        {
-            return Forbid();
         }
 
         var homework = new Homework(teacherId.Value, request.StudentId, request.Title, request.Description,

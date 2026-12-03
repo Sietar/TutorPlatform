@@ -6,7 +6,7 @@ namespace TutorPlatform.Api.Contracts;
 public record LessonResponse(
     Guid Id,
     LessonStatus Status,
-    Guid? TeacherId,
+    Guid TeacherId,
     Guid StudentId,
     DateTime Start,
     int DurationMinutes)

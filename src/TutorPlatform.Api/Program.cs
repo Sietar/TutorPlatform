@@ -46,7 +46,7 @@ app.MapIdentityApi<ApplicationUser>();
 
 app.MapControllers().RequireAuthorization();
 
-app.SeedIdentityAsync();
+await app.SeedIdentityAsync();
 
 app.Run();
 

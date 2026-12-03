@@ -191,7 +191,7 @@ public class LessonsController (AppDbContext db, CurrentUser currentUser) : Cont
         return Ok(LessonResponse.From(lesson));
     }
 
-    private async Task<List<Lesson>> LoadLessonsAround(Guid? teacherId, DateTime start)
+    private async Task<List<Lesson>> LoadLessonsAround(Guid teacherId, DateTime start)
     {
         var from = start.AddDays(-1);
         var to = start.AddDays(1);
